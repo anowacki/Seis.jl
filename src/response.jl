@@ -1,5 +1,5 @@
 """
-    Response
+    AbstractResponseStage
 
 Abstract supertype of all response types, which describe the
 transfer function between different stages in the recording of
@@ -9,10 +9,13 @@ motion and the raw electrical signal internal to an instrument,
 or how an antialiasing filter is then applied to that signal
 before being digitised.
 """
-abstract type Response end
+abstract type AbstractResponseStage end
+
+# `AbstractResponseStage`s are not expected to be iterable
+Base.broadcastable(x::AbstractResponseStage) = Ref(x)
 
 """
-    PolesZerosResponse{T} <: Response
+    PolesZerosResponse{T} <: AbstractResponseStage
 
 Type of instrument response which can be represented by a set
 of complex poles and zeros, plus a real gain.
@@ -51,19 +54,18 @@ all must be present.
 
 ---
 
-    PolesZerosResponse{T}(args...) -> ::PolesZerosResponse{T}
+    PolesZerosResponse{T}(poles, zeros, gain) -> ::PolesZerosResponse{T}
 
 Construct a `PolesZerosResponse` with element type `T`.  In the other
 forms, the element type is inferred from the arguments
 """
-struct PolesZerosResponse{T<:Real} <: Response
+struct PolesZerosResponse{T<:Real} <: AbstractResponseStage
     poles::Vector{Complex{T}}
     zeros::Vector{Complex{T}}
     gain::T
 end
 
-function PolesZerosResponse(poles::AbstractVector{<:Complex},
-        zeros::AbstractVector{<:Complex}, gain)
+function PolesZerosResponse(poles, zeros, gain)
     T = float(promote_type(real(eltype(poles)), real(eltype(zeros)), typeof(gain)))
     PolesZerosResponse{T}(poles, zeros, gain)
 end    
@@ -77,11 +79,12 @@ which are on the origin of the complex plane; i.e., they are
 actually 0.
 """
 function PolesZerosResponse(poles, nzeros::Integer, gain)
-    zeros = zeros(eltype(poles), nzeros)
+    zeros = Base.zeros(eltype(poles), nzeros)
     PolesZerosResponse(poles, zeros, gain)
 end
 
-Base.broadcastable(paz::PolesZerosResponse) = Ref(paz)
+Base.:(==)(a::PolesZerosResponse, b::PolesZerosResponse) =
+    a.poles == b.poles && a.zeros == b.zeros && a.gain == b.gain
 
 function Base.show(io::IO, ::MIME"text/plain", paz::PolesZerosResponse{T}) where T
     println(io, "PolesZerosResponse{$T}:")
@@ -91,7 +94,7 @@ function Base.show(io::IO, ::MIME"text/plain", paz::PolesZerosResponse{T}) where
 end
 
 """
-    frequency_response(response::Response, frequency) -> resp::Complex
+    frequency_response(response::AbstractResponseStage, frequency) -> resp::Complex
 
 Compute the transfer function of the `response` at `frequency` Hz.
 The returned value `resp` is complex; to find the response amplitude,
@@ -108,7 +111,7 @@ PolesZerosResponse{Float64}:
    gain: 76.7
 
 julia> resp = frequency_response(paz, 100)
--2.940646252079005 + 0.8662654098804758im
+76.50788737312263 + 5.422664037871814im
 
 julia> amp, phase = abs(resp), angle(resp)
 (76.69981822381358, 0.07075886038970215)
