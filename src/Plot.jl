@@ -28,7 +28,8 @@ This produces a record section of an array of traces.  See documentation
 for `section` for full details.
 
 ### `hodogram`
-Particle motion for pairs of traces.
+Particle motion for pairs of traces.  See documentation for `section` for full
+details.
 """
 module Plot
 
@@ -64,6 +65,20 @@ Additional options provided:
     a call to `sortperm`.
 - `ylims`: Control y-axis limits of traces:
   - `:all`: All traces have same amplitude limits
+
+---
+
+    plot(response::AbstractResponseStage; kwargs...) -> ::Plots.Plot
+
+Plot the frequency response of a `response` stage.
+
+The default frequency range for an analogue response is 10⁻⁴ Hz to 10⁴ Hz,
+whereas digital filters are shown in radians/sample up to the Nyquist frequency.
+
+# Keyword arguments:
+- `nfreqs = 200`: Number of frequencies to calculate for the plot
+- `unwrap_phase = false`: If `true`, the phase is unwrapped by calling
+  `DSP.unwrap` on the phase response before plotting.
 """
 function plot end
 
@@ -228,6 +243,52 @@ function plot end
             annotations := all_annotations[i]
             []
         end
+    end
+end
+
+@recipe function f(resp::Seis.AbstractResponseStage; nfreqs=200, unwrap_phase=false)
+    freqlims, rad_per_sample = if resp isa Seis.FrequencyAmplitudePhase
+        extrema(resp.frequencies), false # Hz
+    elseif resp isa Seis.CoefficientsResponse
+        π.*(1e-5, 1), true # Radians per sample
+    else
+        (1e-4, 1e4), false # Hz
+    end
+
+    freqs = 10.0.^range(log10.(freqlims)..., length=nfreqs)
+    response = frequency_response.(resp, freqs)
+    amps = abs.(response)
+    phases = if unwrap_phase
+        rad2deg.(DSP.unwrap(angle.(response)))
+    else
+        rad2deg.(angle.(response))
+    end
+
+    plotattributes[:xlims] = freqlims
+    layout --> (2, 1)
+    legend --> false
+    framestyle --> :box
+    grid --> false
+    fontfamily --> "Arial"
+
+    # Magnitude
+    @series begin
+        subplot := 1
+        xguide := ""
+        yguide := "Amplitude"
+        xaxis := :log10
+        yaxis := :log10
+        freqs, amps
+    end
+
+    # Phase
+    @series begin
+        subplot := 2
+        xguide := rad_per_sample ? "Radians/sample" : "Frequency / Hz"
+        yguide := "Phase / °"
+        ylims --> (min(-180, minimum(phases)), max(180, maximum(phases)))
+        xaxis := :log10
+        freqs, phases
     end
 end
 
