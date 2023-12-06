@@ -283,6 +283,58 @@ function _log10_interpolation(x1, x2, y1, y2, x)
     10^y
 end
 
+"""
+    CoefficientsResponse{T} <: AbstractResponseStage
+
+Response type defined by a set of numerators and denominators.  This may be
+an analogue or digital filter.  If this represents a finite impulse response
+(FIR) digital filter, then no denominators are present.
+"""
+struct CoefficientsResponse{T} <: AbstractResponseStage
+    numerators::Vector{T}
+    denominators::Vector{T}
+end
+
+function Base.show(io::IO, ::MIME"text/plain", coef::CoefficientsResponse{T}) where T
+    println(io, "CoefficientsResponse{$T}:")
+    println(io, "  numerators: $(length(coef.numerators)): $(coef.numerators)")
+    print(io, "  denominators: $(length(coef.denominators)): $(coef.denominators)")
+end
+
+"""
+    frequency_response(coef::CoefficientsResponse, frequency; delta=nothing)
+
+Calculate the response of a [`CoefficientsResponse`](@ref) at `frequency`,
+either in radians/sample (if `delta` is not given), or in Hz (if `delta` is
+provided).
+
+Because `coef` is a digital response, by default `frequency` is assumed to
+be given in radians/sample.  If instead the sampling interval `delta` s is
+given, then instead `frequency` is assumed to be in Hz.
+
+If there are no denominators in `coef`, and only `numerators`, then `coef`
+is taken to be a finite-impule response filter.  In this case the response
+is given by
+
+``H(\\omega) = \\sum_{n=0}^N b_n \\left( e^{i \\omega} \\right)^{-n}``
+
+where ``b_n`` are the ``N+1`` `numerators`.
+"""
+function frequency_response(coef::CoefficientsResponse{T}, frequency; delta=nothing) where T
+    ω = if delta !== nothing
+        frequency./(2π*delta)
+    else
+        frequency
+    end
+
+    if isempty(coef.denominators)
+        _fir_frequency_response.(Ref(coef.numerators), ω)
+    else
+        @warn "Frequency response of CoefficientsResponse has not been tested"
+        resp = DSP.PolynomialRatio(coef.numerators, coef.denominators)
+        DSP.freqresp(resp, ω)
+    end
+end
 
 # Set of internal Symbols representing different response units
 const UNITS_M = :m
@@ -299,3 +351,22 @@ struct ResponseStage{T}
     gain::T
 end
 
+# https://en.wikipedia.org/wiki/Finite_impulse_response#Frequency_response
+"""
+    _fir_frequency_response(numerators, ω) -> response
+
+Calculate the frequency response at an angular frequency `ω` in radians per
+sample for a digital FIR filter with taps given by `numerators`.
+
+This is given by the expression
+``H(\\omega) = \\sum_{n=0}^N b_n \\left( e^{i \\omega} \\right)^{-n}``
+where ``b_n`` are the ``N+1`` `numerators`.
+
+To calculate the response at a real frequency `f` in Hz, convert
+to `ω` with the expression `ω = 2π*f*delta`, where `delta` is the sampling
+interval in s.
+"""
+function _fir_frequency_response(numerators, ω)
+    exp_minus_iω = cis(-ω)
+    sum(i -> numerators[begin+i]*exp_minus_iω^-i, 0:(length(numerators) - 1))
+end
