@@ -122,10 +122,167 @@ function frequency_response(paz::PolesZerosResponse{T}, frequency) where T
     iω = im*ω
     response = paz.gain*prod(z -> iω - z, paz.zeros; init=one(iω)) /
                         prod(p -> iω - p, paz.poles; init=one(iω))
+    response
 end
 
-"Union containing all response types"
-const ResponseTypes{T} = Union{PolesZerosResponse{T}}
+"""
+    FrequencyAmplitudePhase{T} <: AbstractResponseStage
+
+Response type representing the response of a system as a set of
+observed or predicted amplitudes and phases at each of a set of
+frequencies.
+
+Frequencies are in Hz and must be sorted into ascending order.
+
+When evaluating the response of a `FrequencyAmplitudePhase` object
+outside of the range of `frequencies`, the lowest or highest response
+values are used for frequencies respectively below or above the
+range available.  (See [`frequency_response`](@ref).)
+
+# Accessible fields
+The following fields are part of the public API for `FrequencyAmplitudePhase`
+and should be accessed directly if need be:
+- `frequencies::Vector{T}`: Vector of frequencies in Hz.
+- `amplitudes::Vector{T}`: Vector of amplitudes at each frequency.
+- `phases::Vector{T}`: Vector of phase in ° at each frequency.
+
+---
+
+    FrequencyAmplitudePhase(frequencies, amplitudes, phases)
+    FrequencyAmplitudePhase(; frequencies, amplitudes, phases)
+
+Construct a `FrequencyAmplitudePhase` object from a set of `amplitudes`
+and `phases` (in °) evaluated at each of a set of `frequencies` in Hz.
+`frequencies` must be in ascending order and have the same length as the
+other arguments.
+
+In the second form keyword arguments can be used, but all must be present
+"""
+struct FrequencyAmplitudePhase{T <: Real} <: AbstractResponseStage
+    frequencies::Vector{T}
+    amplitudes::Vector{T}
+    phases::Vector{T}
+
+    function FrequencyAmplitudePhase{T}(frequencies, amplitudes, phases) where T
+        if !(length(frequencies) == length(amplitudes) == length(phases))
+            throw(ArgumentError(
+                "frequencies, amplitudes and phases must all be the same length"))
+        elseif !issorted(frequencies)
+            throw(ArgumentError("frequencies must be in ascending order"))
+        elseif !all(>=(0), frequencies)
+            throw(ArgumentError("frequencies must all be positive"))
+        elseif !all(>=(0), amplitudes)
+            # There shouldn't be any negative amplitudes, but there may be 0.
+            # The former will not work at all if using log10 interpolation
+            # in `frequency_response`; the latter may work.
+            @warn("Negative or zero amplitudes provided to FrequencyAmplitudePhase " *
+                "constructor, which may cause problems.  Consider converting to " *
+                "absolute values and shifting the phase instead")
+        end
+
+        new{T}(frequencies, amplitudes, phases)
+    end
+
+    function FrequencyAmplitudePhase(frequencies, amplitudes, phases)
+        T = promote_type(eltype(frequencies), eltype(amplitudes), eltype(phases))
+        FrequencyAmplitudePhase{T}(frequencies, amplitudes, phases)
+    end
+end
+
+FrequencyAmplitudePhase(; frequencies, amplitudes, phases) =
+    FrequencyAmplitudePhase(frequencies, amplitudes, phases)
+
+function Base.:(==)(a::FrequencyAmplitudePhase, b::FrequencyAmplitudePhase)
+    a.frequencies == b.frequencies && a.amplitudes == b.amplitudes &&
+        a.phases == b.phases
+end
+
+function Base.show(io::IO, ::MIME"text/plain", fap::FrequencyAmplitudePhase{T}) where T
+    println(io, "FrequencyAmplitudePhase{$T}:")
+    println(io, "  frequencies: $(length(fap.frequencies)): $(fap.frequencies)")
+    println(io, "  amplitudes: $(length(fap.amplitudes)): $(fap.amplitudes)")
+    print(io, "  phases: $(length(fap.phases)): $(fap.phases)")
+end
+
+"""
+    frequency_response(fap::FrequencyAmplitudePhase, frequency; interpolation=:linear)
+
+Compute the response of a [`FrequencyAmplitudePhase`](@ref) response at
+`frequency` Hz by linearly interpolating between adjacent elements in `fap`.
+Amplitudes and phases are interpolated separately.  If two successive
+points are 180° apart in phase, it is not defined how the phase is interpolated
+between these points (i.e., whether clockwise or anticlockwise with frequency).
+
+By default, linear interpolation is performed between adjacent points for both
+amplitude and phase.  However if `interpolation` is `:log10`, then log-log
+interpolation is performed for amplitudes.  (Phases are always interpolated
+linearly.)
+
+Note in this case that if `frequency` is below the smallest measured response
+frequency in `fap`, the function returns the response at that value; and
+likewise for frequencies above the maximum frequency stored in `fap`.
+
+# Example
+```
+julia> fap = FrequencyAmplitudePhase([1, 100, 1000], [0.1, 10, 1000], [350, 10, 30]);
+
+julia> frequency_response(fap, 10)
+
+julia> frequency_response(fap, 10; interpolation=:log10)
+```
+"""
+function frequency_response(fap::FrequencyAmplitudePhase{T}, frequency; interpolation=:linear) where T
+    ind1 = searchsortedlast(fap.frequencies, frequency)
+
+    amp, phase = if ind1 < firstindex(fap.frequencies)
+        fap.amplitudes[begin], fap.phases[begin]
+    elseif ind1 == lastindex(fap.frequencies)
+        fap.amplitudes[end], fap.phases[end]
+    else
+        ind2 = ind1 + 1
+        f1 = fap.frequencies[ind1]
+        f2 = fap.frequencies[ind2]
+        scale = (frequency - f1)/(f2 - f1)
+
+        a1 = fap.amplitudes[ind1]
+        a2 = fap.amplitudes[ind2]
+
+        # Choice of linear-linear or log-log amplitude interpolation
+        _amp = if interpolation === :linear
+            a1 + (a2 - a1)*scale
+        elseif interpolation === :log10
+            _log10_interpolation(f1, f2, a1, a2, frequency)
+        end
+
+        # Linear phase interpolation
+        p1 = fap.phases[ind1]
+        p2 = fap.phases[ind2]
+        Δp = angle_difference(p1, p2)
+        _phase = p1 + Δp*scale
+
+        _amp, _phase
+    end
+
+    amp*(cosd(phase) + im*sind(mod(phase, 360)))
+end
+
+"""
+    _log10_interpolation(x1, x2, y1, y2, x) -> y
+
+For values of the independent variable `x`, interpolate the value of `y`
+between values `x1` and `x2` where `x1 <= x <= x2`, and where `y1` and `y2`
+are the values of the interpolated function at `x1` and `x2`, respectively.
+Crucially, perform this interpolation linearly in log-log space.  That is,
+linearly interpolate between the log-values of ``x`` and ``y`.
+"""
+function _log10_interpolation(x1, x2, y1, y2, x)
+    Δx = log10(x2/x1)
+    Δy = log10(y2/y1)
+    scale = log10(x/x1)/Δx
+    y = log10(y1) + scale*Δy
+    10^y
+end
+
 
 # Set of internal Symbols representing different response units
 const UNITS_M = :m

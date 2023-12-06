@@ -39,6 +39,7 @@ export
     Station,
     Trace,
     # Response types
+    FrequencyAmplitudePhase,
     PolesZerosResponse,
     # 'Getters'
     are_orthogonal,
