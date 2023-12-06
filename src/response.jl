@@ -337,10 +337,19 @@ function frequency_response(coef::CoefficientsResponse{T}, frequency; delta=noth
 end
 
 # Set of internal Symbols representing different response units
+"Metres"
 const UNITS_M = :m
+"Metres per second"
 const UNITS_M_S = :m_s
+"Metres per second squared"
 const UNITS_M_S2 = :m_s2
+"Per second"
+const UNITS__S = :_s
+"Volts"
 const UNITS_V = :V
+"Pascals"
+const UNITS_PA = :Pa
+"Digital counts"
 const UNITS_COUNTS = :counts
 
 
