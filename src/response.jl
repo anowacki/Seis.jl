@@ -336,6 +336,13 @@ function frequency_response(coef::CoefficientsResponse{T}, frequency; delta=noth
     end
 end
 
+"Union containing all response stage types"
+const ResponseTypes{T} = Union{
+    PolesZerosResponse{T},
+    FrequencyAmplitudePhase{T},
+    # CoefficientsResponse{T}
+}
+
 # Set of internal Symbols representing different response units
 "Metres"
 const UNITS_M = :m
@@ -352,7 +359,18 @@ const UNITS_PA = :Pa
 "Digital counts"
 const UNITS_COUNTS = :counts
 
+"""
+    ResponseStage{T}
 
+A single response stage forming part of a sequence of response stages used
+by a recording instrument.  For example, an instrument's complete response
+may be a combination of the physical system's response to ground motion,
+then an internal gain, and a decimating antialiasing filter.
+
+In each stage, a single response type (one of $ResponseTypes)
+is associated with the input and output units, and a stage gain.  The total
+response gain is the product of all the gains.
+"""
 struct ResponseStage{T}
     response::ResponseTypes{T}
     input_units::Symbol
