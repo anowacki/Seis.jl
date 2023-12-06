@@ -17,6 +17,7 @@ using .TestHelpers
     include("spec.jl")
     include("util.jl")
     include("spectrogram.jl")
+    include("response.jl")
 
     @testset "IO" begin
         include("io/sac.jl")
