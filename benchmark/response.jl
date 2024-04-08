@@ -2,51 +2,17 @@
 # SAC and Obspy
 
 using DSP: unwrap
-using Seis
-using Plots
-using PyCall
-using StationXML
+using Seis: CoefficientsResponse, PolesZerosResponse, frequency_response
+import Plots
+import PyCall
+import StationXML
 
-struct PolesZerosResponse{T}
-    zeros::Vector{Complex{T}}
-    poles::Vector{Complex{T}}
-    scale::T
-end
-
-function PolesZerosResponse(nzeros::Integer, poles, scale)
-    zeros = fill(zero(eltype(poles)), nzeros)
-    PolesZerosResponse(zeros, poles, scale)
-end
-
-Base.broadcastable(paz::PolesZerosResponse) = Ref(paz)
-
-Inv = pyimport("obspy.signal.invsim")
-Signal = pyimport("scipy.signal")
+Inv = PyCall.pyimport("obspy.signal.invsim")
+Signal = PyCall.pyimport("scipy.signal")
 
 """
-    frequency_response(zeros, poles, scale, f) -> resp
-
-Compute the complex response `resp` at a frequency `f` in Hz for
-an analog system described by complex `poles` and `zeros`,
-plus a real `scale` factor.
-
-The value `resp` or ``G`` is given by Eq. (10.11) of Scherbaum (2001),
-
-``G(\omega) = a_0 \prod_{j=1}^M (i\omega - z_j) / \prod_{k=1}^N (i\omega - p_k)``
-
-where ``\omega`` is the angular frequency ``\omega = 2 \pi f``,
-`z_j` is the ``j``th zero, ``p_k`` is the ``k``th pole, and there
-are ``M`` zeros and ``N`` poles.  ``a_0`` is the `scale` factor.
+Test different version of frequency_response for poles and zeros
 """
-function frequency_response(zeros, poles, scale, f)
-    ω = 2π*f
-    iω = im*ω
-    response = scale*prod(z -> iω - z, zeros; init=one(iω)) /
-                     prod(p -> iω - p, poles; init=one(iω))
-end
-frequency_response(paz::PolesZerosResponse, f) =
-    frequency_response(paz.zeros, paz.poles, paz.scale, f)
-
 function frequency_response2(zeros, poles, scale, f)
     Z = zeros
     P = poles
@@ -72,7 +38,7 @@ function frequency_response2(zeros, poles, scale, f)
     n
 end
 frequency_response2(paz::PolesZerosResponse, f) =
-    frequency_response2(paz.zeros, paz.poles, paz.scale, f)
+    frequency_response2(paz.zeros, paz.poles, paz.gain, f)
 
 _amp_phase(resp) = abs.(resp), angle.(resp)
 
@@ -83,25 +49,25 @@ end
 
 function bode_plot!(p, paz::PolesZerosResponse, freqs; label="", line=1)
     amp, phase = _amp_phase(paz, freqs)
-    plot!(p[1], freqs, amp; label=label, line)
-    plot!(p[2], freqs, phase; label=label, line)
+    Plots.plot!(p[1], freqs, amp; label=label, line)
+    Plots.plot!(p[2], freqs, phase; label=label, line)
     p
 end
 
 function bode_plot!(p, freqs, resp; label="", line=1)
     amp, phase = _amp_phase(resp)
-    plot!(p[1], freqs, amp; label=label, line)
-    plot!(p[2], freqs, phase; label=label, line)
+    Plots.plot!(p[1], freqs, amp; label=label, line)
+    Plots.plot!(p[2], freqs, phase; label=label, line)
     p
 end   
 
 function bode_plot(paz::PolesZerosResponse, freqs; label="", line=1, size=(600,700))
     amp, phase = _amp_phase(paz, freqs)
     xlim = (iszero(first(freqs)) ? freqs[begin+1] : first(freqs), freqs[end])
-    p = plot(
-        plot(ylabel="Amplitude", xticks=nothing, xlim=xlim,
+    p = Plots.plot(
+        Plots.plot(ylabel="Amplitude", xticks=nothing, xlim=xlim,
             yaxis=:log10, legend=:bottomright),
-        plot(xlabel="Frequency / Hz", ylabel="Phase", xlim=xlim, legend=false),
+        Plots.plot(xlabel="Frequency / Hz", ylabel="Phase", xlim=xlim, legend=false),
         xaxis=:log10, layout=(2,1), framestyle=:box, fontfamily="Helvetica",
         grid=false, size=size
     )
@@ -110,8 +76,8 @@ end
 
 
 paz_igu16 = PolesZerosResponse(
-    2,
     [-22.211059 + 22.217768im, -22.211059 - 22.217768im],
+    2,
     76.7
 )
 
@@ -123,36 +89,48 @@ paz_JSA = let sxml = StationXML.read(JSA_file),
     poles_zeros = cha.response.stage[1].poles_zeros
     poles = [complex(pole.real.value, pole.imaginary.value) for pole in poles_zeros.pole]
     zeros = [complex(zero.real.value, zero.imaginary.value) for zero in poles_zeros.zero]
-    gain = prod(x -> x.stage_gain.value, cha.response.stage)
+    gain = prod(x -> x.stage_gain.value, cha.response.stage[1:1])
     normalization = cha.response.stage[1].poles_zeros.normalization_factor
     gain = gain*normalization
-    PolesZerosResponse(zeros, poles, gain)
+    PolesZerosResponse(poles, zeros, gain)
 end
 
+function compare_responses(paz, nyquist=25;
+        freqs=10 .^ (-3:0.01:log10(nyquist)),
+        obspy=true,
+        scipy=true,
+        seis=true
+    )
+    # Seis response
+    resp = frequency_response.(paz, freqs)
+    resp2 = frequency_response2.(paz, freqs)
 
-freqs = 10 .^ (-2:0.1:3)
-resp = frequency_response.(paz_igu16, freqs)
-resp2 = frequency_response2.(paz_igu16, freqs)
+    # Scipy response
+    freqs_py, resp_py = let p = paz, f = freqs
+        fs, resp = Signal.freqs_zpk(p.zeros, p.poles, p.gain, 2π.*f)
+        fs./2π, resp
+    end
 
-# Scipy response
-freqs_py, resp_py = let p = paz_igu16, f = freqs
-    fs, resp = Signal.freqs_zpk(p.zeros, p.poles, p.scale, 2π.*f)
-    fs./2π, resp
-end
+    # Obspy response
+    resp_obspy, freqs_obspy = let p = paz, f = freqs
+        delta = 1/2maximum(f)
+        nfft = 2*length(f)
+        Inv.paz_to_freq_resp(p.poles, p.zeros, p.gain,
+            delta, nfft, freq=true)
+    end
 
-# Obspy response
-resp_obspy, freqs_obspy = let p = paz_igu16, f = freqs
-    delta = 1/2maximum(f)
-    nfft = 2*length(f)
-    Inv.paz_to_freq_resp(p.poles, p.zeros, p.scale,
-        delta, nfft, freq=true)
-end
-
-p = begin
-    p = bode_plot(paz_igu16, freqs, label="Seis", line=5, size=(500,600))
-    bode_plot!(p, freqs, resp2, label="Seis 2", line=(4,:dash))
-    bode_plot!(p, freqs_py, resp_py, label="Scipy", line=3)
-    bode_plot!(p, freqs_obspy, resp_obspy, label="Obspy", line=(2,:dash))
-    ylims!(p[1], 1e-4, 100)
+    p = bode_plot(paz, freqs, label="Seis", line=6, size=(500,600))
+    if seis
+        bode_plot!(p, freqs, resp2, label="Seis 2", line=(4,:dash))
+    end
+    if scipy
+        bode_plot!(p, freqs_py, resp_py, label="Scipy", line=(3, :dot))
+    end
+    if obspy
+        bode_plot!(p, freqs_obspy, resp_obspy, label="Obspy", line=(2,:dash))
+    end
+    Plots.ylims!(p[1], 1e-4, 5*maximum(abs, resp))
     p
 end
+
+compare_responses(paz_igu16)
