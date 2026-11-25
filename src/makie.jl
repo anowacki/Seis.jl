@@ -375,3 +375,35 @@ series above.  The first two arguments can be in either order.
 
 """
 function plot_spectrogram end
+
+"""
+    pick_axis(ax::Makie.Axis) -> [(; time, yvalue), ...]
+
+Pick times on an existing `Makie.Axis` object, as returned from
+any of the `plot_` plotting functions.
+
+Returns a vector of named tuples, each with keys `time` (the pick
+time in s) and `yvalue` (the value of the independent axis).
+
+# Interactions
+The following keys can be used to create and delete picks:
+
+- `a` key: Add a pick to the set of picks returned from the function
+  at the position under the cursor.
+- `backspace` key: Remove the previous pick from the set of picks.  Can
+  be used multiple times to remove all picks if desired.
+- `q` key: Stop picking and complete the return of values from the function.
+
+# Example
+```
+julia> fig = plot(sample_data())
+
+julia> tts = pick_axis(fig.content[1]); # Do some picking then press `q`
+
+julia> tts
+2-element Vector{@NamedTuple{time::Float64, yvalue::Float64}}:
+ (time = 53.66151053755244, yvalue = -0.010199816877523695)
+ (time = 54.85161378789543, yvalue = 0.053772820359500206)
+```
+"""
+function pick_axis end

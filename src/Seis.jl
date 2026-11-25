@@ -135,6 +135,7 @@ export
     rotate_to_lqt,
     sort_traces_right_handed,
     # Plotting
+    pick_axis,
     plot_hodogram!,
     plot_hodogram,
     plot_section!,

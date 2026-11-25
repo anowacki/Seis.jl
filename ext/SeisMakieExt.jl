@@ -21,5 +21,6 @@ include("SeisMakieExt/plot_traces.jl")
 include("SeisMakieExt/plot_section.jl")
 include("SeisMakieExt/plot_hodogram.jl")
 include("SeisMakieExt/plot_spectrogram.jl")
+include("SeisMakieExt/pick_plot.jl")
 
 end # module
