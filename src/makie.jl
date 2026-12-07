@@ -210,13 +210,13 @@ then the most recently used `Makie.Axis` is updated.
 - `color = :black`: Line color for traces; passed to `Makie.lines`.
 - `decimate`: If `false`, do not perform downsampling of traces for plotting.
   Defaults to `true`.
-- `lines`: Passed to the `Makie.lines` call which plots the traces.
 - `flip = false`: Flip the polarity of traces if `true`, so that positive values
   point down the page.  Note that positive values are always up even if
   `reverse` is `true`, unless `flip` is also `true`.
+- `lines`: Passed to the `Makie.lines` call which plots the traces.
 - `linewidth = 1`: Width of trace lines.  Passed to `Makie.lines`.
   If `linewidth` is ≤ 0, no traces are plotted.
-- `max_samples = 1_000_000`: Control the maximum number of samples to display
+- `max_samples = 50_000`: Control the maximum number of samples to display
   at one time in order to make plotting quicker.  Set `decimate` to `false` to
   turn this off.
 - `reverse = false`: If `true`, reverse the sense of the y axis such that values
@@ -377,7 +377,7 @@ series above.  The first two arguments can be in either order.
 function plot_spectrogram end
 
 """
-    pick_axis(ax::Makie.Axis; wait=true) -> [(; time, yvalue), ...]
+    pick_axis(ax::Makie.Axis; wait=true, scatter) -> [(; time, yvalue), ...]
 
 Pick times on an existing `Makie.Axis` object, as returned from
 any of the `plot_` plotting functions.
@@ -385,9 +385,12 @@ any of the `plot_` plotting functions.
 Returns a vector of named tuples, each with keys `time` (the pick
 time in s) and `yvalue` (the value of the independent axis).
 
-If `wait` is `false`, then the function immediately returns and
-the named tuples may update later on as picking is done.  By default
-the function only returns after pressing `q`.
+# Keyword arguments
+- `wait = true`: If `wait` is `false`, then the function immediately returns and
+  the named tuples may update later on as picking is done.  By default
+  the function only returns after pressing `q`.
+- `scatter`: Keyword arguments controlling pick marker which are passed
+  to the `Makie.scatter` command plotting picks.
 
 # Interactions
 The following keys can be used to create and delete picks:
@@ -397,6 +400,8 @@ The following keys can be used to create and delete picks:
 - `backspace` key: Remove the previous pick from the set of picks.  Can
   be used multiple times to remove all picks if desired.
 - `q` key: Stop picking and complete the return of values from the function.
+
+$(_MAKIE_LOADING_TEXT)
 
 # Example
 ```

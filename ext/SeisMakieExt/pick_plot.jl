@@ -1,6 +1,6 @@
 # Docstrings are `in src/makie.jl`
 
-function Seis.pick_axis(ax; wait=true, color=:blue)
+function Seis.pick_axis(ax; wait=true, scatter=())
     # Picking finished condition
     wait && (finished = Base.Event())
 
@@ -17,7 +17,11 @@ function Seis.pick_axis(ax; wait=true, color=:blue)
     times = Makie.Observable(Float32[])
     yvalues = Makie.Observable(Float32[])
 
-    click_pl = Makie.scatter!(ax, times, yvalues; color=color, marker='+', markersize=15)
+    click_pl = Makie.scatter!(
+        ax, times, yvalues;
+        color=:blue, marker='+', markersize=15,
+        scatter...
+    )
 
     # Update crosshairs
     crosshair_listener = Makie.on(Makie.events(ax).mouseposition) do event
