@@ -1,6 +1,8 @@
 # Docstrings are `in src/makie.jl`
 
-function Seis.pick_axis(ax)
+function Seis.pick_axis(ax; wait=true, color=:blue)
+    # Picking finished condition
+    wait && (finished = Base.Event())
 
     # Plot crosshairs
     crosshair_x = Makie.Observable([NaN32])
@@ -15,7 +17,7 @@ function Seis.pick_axis(ax)
     times = Makie.Observable(Float32[])
     yvalues = Makie.Observable(Float32[])
 
-    click_pl = Makie.scatter!(ax, times, yvalues; color=:red, marker='+', markersize=15)
+    click_pl = Makie.scatter!(ax, times, yvalues; color=color, marker='+', markersize=15)
 
     # Update crosshairs
     crosshair_listener = Makie.on(Makie.events(ax).mouseposition) do event
@@ -43,8 +45,15 @@ function Seis.pick_axis(ax)
             return
         end
 
+        # Stop picking
+        if event.key == Makie.Keyboard.q && event.action == Makie.Keyboard.release
+            crosshair_y[][1] = NaN32
+            crosshair_x[][1] = NaN32
+            Makie.off(crosshair_listener)
+            Makie.off(pick_listener)
+            wait && notify(finished)
         # New pick
-        if event.key == Makie.Keyboard.a && event.action == Makie.Keyboard.release
+        elseif event.key == Makie.Keyboard.a && event.action == Makie.Keyboard.release
             time, yvalue = Makie.mouseposition(ax)
             push!(clicks[], (; time, yvalue))
             Makie.notify(clicks)
@@ -64,14 +73,13 @@ function Seis.pick_axis(ax)
                 notify(times)
                 notify(yvalues)
             end
-        # Stop picking
-        elseif event.key == Makie.Keyboard.q && event.action == Makie.Keyboard.release
-            crosshair_y[][1] = NaN32
-            crosshair_x[][1] = NaN32
-            Makie.off(crosshair_listener)
-            Makie.off(pick_listener)
         end
     end
 
-    return clicks[]
+    if wait
+        Base.wait(finished)
+        return clicks[]
+    else
+        return clicks[]
+    end
 end
