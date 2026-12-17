@@ -326,3 +326,13 @@ plot_hodogram(fig[1,2][2,1], e_cut, n_cut;
     backazimuth=true, axis=(;title="P-wave particle motion"))
 fig
 ```
+
+## Experimental: Interactive picking
+Seis.jl supports an experimental and rudimentary picking functionality.
+To use this, create a plot axis `ax` (a `Makie.Axis` object) and assign the return
+value of `pick_axis(ax)` to something.
+
+### Full docstring
+```@docs
+Seis.pick_axis
+```
